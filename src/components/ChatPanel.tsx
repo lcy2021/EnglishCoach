@@ -20,7 +20,8 @@ import { useWorkspace } from "@/lib/store/workspace";
 import type { ChatMessage, WorkspacePatch } from "@/lib/types";
 
 function MarkdownText() {
-  return <MarkdownTextPrimitive className="coach-md" smooth defer />;
+  // Avoid `defer`: it can leave the bordered shell up with no glyphs while smooth catches up.
+  return <MarkdownTextPrimitive className="coach-md" />;
 }
 
 function UserMessage() {
@@ -34,15 +35,23 @@ function UserMessage() {
 }
 
 function messageHasVisibleText(message: {
-  content?: ReadonlyArray<{ type: string; text?: string }>;
+  content?: ReadonlyArray<{ type: string; text?: string }> | string;
   parts?: ReadonlyArray<{ type: string; text?: string }>;
+  status?: { type?: string };
+  metadata?: { isOptimistic?: boolean };
 }) {
+  // Runtime optimistic placeholder while "running" — never treat as visible.
+  if (message.metadata?.isOptimistic || message.status?.type === "running") {
+    return false;
+  }
+  if (typeof message.content === "string") return message.content.trim().length > 0;
   const parts = message.parts ?? message.content ?? [];
+  if (!Array.isArray(parts)) return false;
   return parts.some((part) => part.type === "text" && !!part.text?.trim());
 }
 
 function AssistantMessage() {
-  // ExternalStoreRuntime injects an optimistic empty assistant while isRunning; never paint its shell.
+  // Never paint the owl + bordered shell until there is real text (avoids the hollow card).
   const hasText = useAuiState((s) => messageHasVisibleText(s.message));
   if (!hasText) return null;
   return (
@@ -54,7 +63,6 @@ function AssistantMessage() {
         <MessagePrimitive.Parts
           components={{
             Text: MarkdownText,
-            // Running-with-no-parts still calls Empty; keep the hollow bubble from appearing.
             Empty: () => null,
           }}
         />
@@ -191,43 +199,70 @@ export function ChatPanel() {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+
+      const handleFrame = (frame: string) => {
+        const line = frame
+          .split("\n")
+          .filter((item) => item.startsWith("data:"))
+          .map((item) => item.slice(5).trim())
+          .join("");
+        if (!line) return;
+        const event = JSON.parse(line) as
+          | { type: "delta"; text: string }
+          | { type: "status"; text: string }
+          | { type: "patches"; patches: WorkspacePatch[] }
+          | { type: "done"; reply: string }
+          | { type: "error"; message: string };
+        const live = useWorkspace.getState();
+        if (event.type === "delta") {
+          ensureAssistant();
+          live.appendToMessage(assistantId, event.text);
+        }
+        if (event.type === "status") {
+          live.applyPatch({ statusMessage: event.text });
+        }
+        if (event.type === "patches") {
+          for (const patch of event.patches) {
+            live.applyPatch(patch);
+            if (patch.deliver) {
+              throwTextAfterPaint(patch.deliver.target, patch.deliver.text);
+            }
+          }
+        }
+        // Tool-first turns often suppress deltas; the final text only arrives on `done`.
+        if (event.type === "done") {
+          const reply = typeof event.reply === "string" ? event.reply.trim() : "";
+          if (reply) {
+            ensureAssistant();
+            const row = useWorkspace.getState().messages.find((message) => message.id === assistantId);
+            if (!row?.content.trim()) {
+              useWorkspace.getState().appendToMessage(assistantId, reply);
+            }
+          }
+        }
+        if (event.type === "error") throw new Error(event.message);
+      };
+
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const frames = buffer.split("\n\n");
         buffer = frames.pop() ?? "";
-        for (const frame of frames) {
-          const line = frame
-            .split("\n")
-            .filter((item) => item.startsWith("data:"))
-            .map((item) => item.slice(5).trim())
-            .join("");
-          if (!line) continue;
-          const event = JSON.parse(line) as
-            | { type: "delta"; text: string }
-            | { type: "status"; text: string }
-            | { type: "patches"; patches: WorkspacePatch[] }
-            | { type: "done"; reply: string }
-            | { type: "error"; message: string };
-          const live = useWorkspace.getState();
-          if (event.type === "delta") {
-            ensureAssistant();
-            live.appendToMessage(assistantId, event.text);
-          }
-          if (event.type === "status") {
-            live.applyPatch({ statusMessage: event.text });
-          }
-          if (event.type === "patches") {
-            for (const patch of event.patches) {
-              live.applyPatch(patch);
-              if (patch.deliver) {
-                throwTextAfterPaint(patch.deliver.target, patch.deliver.text);
-              }
-            }
-          }
-          if (event.type === "error") throw new Error(event.message);
-        }
+        for (const frame of frames) handleFrame(frame);
+      }
+      // Flush a trailing frame that arrived without the final blank line.
+      buffer += decoder.decode();
+      if (buffer.trim()) handleFrame(buffer);
+
+      // Stream ended with tools/patches but no chat text — still say something so the shell is not blank.
+      const ended = useWorkspace.getState().messages.find((message) => message.id === assistantId);
+      if (!ended?.content.trim()) {
+        ensureAssistant();
+        useWorkspace.getState().appendToMessage(
+          assistantId,
+          "这一步我已经在页面上处理好了。还可以继续问这段的难点，或让我讲下一段。",
+        );
       }
     } catch (error) {
       const note = error instanceof Error ? error.message : "出错了，请检查 LLM 配置。";
@@ -249,8 +284,8 @@ export function ChatPanel() {
     return () => window.removeEventListener("english-coach:send", handler);
   }, []);
 
-  // Drop blank assistant rows so ExternalStoreRuntime's optimistic placeholder is the only empty one —
-  // and AssistantMessage / the Messages gate refuse to paint that shell.
+  // Drop blank assistant rows. Keep isRunning false so the runtime does not inject an
+  // optimistic empty assistant (owl + hollow card); OwlThinking already shows busy state.
   const visibleMessages = useMemo(
     () => messages.filter((message) => message.role !== "assistant" || message.content.trim() !== ""),
     [messages],
@@ -258,7 +293,9 @@ export function ChatPanel() {
 
   const runtime = useExternalStoreRuntime({
     messages: visibleMessages,
-    isRunning: busy,
+    // Do not set isRunning — that injects owl + hollow card. OwlThinking covers busy UI.
+    isRunning: false,
+    isSendDisabled: busy,
     convertMessage: (message: ChatMessage): ThreadMessageLike => ({
       id: message.id,
       role: message.role === "user" ? "user" : "assistant",

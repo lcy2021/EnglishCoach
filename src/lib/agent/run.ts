@@ -121,7 +121,8 @@ export async function* streamCoachAgent(
     let gathered: AIMessageChunk | undefined;
     let sawTool = false;
     for await (const chunk of stream) {
-      if (chunk.tool_call_chunks?.some((call) => call.name || call.args)) {
+      // Require a tool name — args-only chunks on text turns would wrongly suppress deltas.
+      if (chunk.tool_call_chunks?.some((call) => Boolean(call.name))) {
         sawTool = true;
       }
       gathered = gathered ? gathered.concat(chunk) : chunk;

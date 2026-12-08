@@ -161,6 +161,10 @@ describe("matchAt", () => {
       entry({ word: "on", translation: "prep. 在…上" }),
       entry({ word: "tasks", translation: "n. 任务", exchange: "0:task/1:s" }),
       entry({ word: "on task", translation: "[网络] 正在执行任务" }),
+      entry({ word: "approach", translation: "v. 接近" }),
+      entry({ word: "coding", translation: "n. 编码" }),
+      // Untagged content+content noise (no [网络] prefix either).
+      entry({ word: "approach coding", translation: "接近发码" }),
     ]);
     assert.equal(matchAt(["to", "check", "the", "model"], 1, lookup)?.phrase, "check");
     assert.equal(matchAt(["to", "check", "the", "model"], 3, lookup)?.phrase, "model");
@@ -168,6 +172,13 @@ describe("matchAt", () => {
     assert.equal(tasks?.phrase, "tasks");
     assert.equal(tasks?.start, 1);
     assert.equal(tasks?.end, 1);
+    const approach = matchAt(["approach", "coding", "questions"], 0, lookup);
+    assert.equal(approach?.phrase, "approach");
+    assert.equal(approach?.end, 0);
+    const coding = matchAt(["approach", "coding", "questions"], 1, lookup);
+    assert.equal(coding?.phrase, "coding");
+    assert.equal(coding?.start, 1);
+    assert.equal(coding?.end, 1);
   });
 
   it("keeps a real phrasal verb and a quality prepositional phrase", () => {

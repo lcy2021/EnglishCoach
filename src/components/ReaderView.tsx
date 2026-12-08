@@ -79,7 +79,9 @@ export function ReaderView() {
     setRevealedExplain(new Set());
   }, [articleId]);
 
-  // Auto-reveal only paragraphs that gained notes during this generate/coach session.
+  // Auto-reveal paragraphs that gained notes after open (generate button / coach / stream).
+  // Do not gate on busy flags: glossingIndex is cleared in the same React batch as the
+  // article patch, so a busy check would skip reveal and leave only a "看讲解" label.
   useEffect(() => {
     if (!article) return;
     const fresh: number[] = [];
@@ -91,13 +93,12 @@ export function ReaderView() {
       fresh.push(paragraph.index);
     }
     if (fresh.length === 0) return;
-    if (!(busy || explainingAll || glossingIndex !== null)) return;
     setRevealedExplain((prev) => {
       const next = new Set(prev);
       for (const index of fresh) next.add(index);
       return next;
     });
-  }, [article, busy, explainingAll, glossingIndex]);
+  }, [article]);
 
   // Rate the article against the learner's level (dictionary lookups, no model call).
   useEffect(() => {
@@ -256,6 +257,12 @@ export function ReaderView() {
         deliverZh?: string;
       };
       if (!res.ok || !data.article) throw new Error(data.error || "讲解失败");
+      knownExplainRef.current.add(paragraphIndex);
+      setRevealedExplain((prev) => {
+        const next = new Set(prev);
+        next.add(paragraphIndex);
+        return next;
+      });
       applyPatch({
         article: data.article,
         viewLens: "explain",
@@ -338,6 +345,12 @@ export function ReaderView() {
             applyPatch({ statusMessage: event.text });
           } else if (event.type === "paragraph") {
             gotParagraph = true;
+            knownExplainRef.current.add(event.index);
+            setRevealedExplain((prev) => {
+              const next = new Set(prev);
+              next.add(event.index);
+              return next;
+            });
             applyPatch({
               article: event.article,
               viewLens: "explain",

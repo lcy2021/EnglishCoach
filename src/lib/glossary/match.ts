@@ -321,17 +321,18 @@ const PHRASAL_PARTICLES = new Set([
 const EXAM_TAG = /\b(zk|gk|cet4|cet6|ky|toefl|ielts|gre)\b/i;
 
 /**
- * ECDICT contains a lot of web bigrams ("to check", "the model") that are not phrases.
- * Keep idioms, exam-tagged entries, and real phrasal verbs. Leave the rest as single words.
+ * ECDICT is full of web bigrams that are not real phrases ("to check", "approach coding").
+ * Keep quality-marked idioms, exam-tagged entries, and particle phrasal verbs; otherwise
+ * fall back to single-word glosses. Longer spans (3+ words) stay as dictionary hits.
  */
 function acceptPhrase(entry: DictEntry, span: string[]): boolean {
   if (grammarNote(entry.translation)) return false;
   const quality = entry.collins > 0 || entry.oxford > 0 || EXAM_TAG.test(entry.tag);
   if (webOnly(entry.translation) && !quality) return false;
   if (span.length !== 2) return true;
+  if (quality) return true;
   const [first, second] = span;
-  const closedEdge = CLOSED_CLASS.has(first ?? "") || CLOSED_CLASS.has(second ?? "");
-  if (!closedEdge || quality) return true;
+  // Untagged "look up" / "figure out" still count; bare content+content does not.
   return PHRASAL_PARTICLES.has(second ?? "") && !CLOSED_CLASS.has(first ?? "");
 }
 
