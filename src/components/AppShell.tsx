@@ -8,7 +8,9 @@ import {
   LayoutDashboard,
   Library,
   ListChecks,
+  Maximize2,
   MessagesSquare,
+  Minimize2,
   PanelRightOpen,
   RotateCcw,
   Settings,
@@ -189,7 +191,9 @@ export function AppShell() {
   const route = routeFromPath(pathname);
   const storeRoute = useWorkspace((s) => s.route);
   const chatOpen = useWorkspace((s) => s.chatOpen);
+  const immersive = useWorkspace((s) => s.immersive);
   const setRoute = useWorkspace((s) => s.setRoute);
+  const setImmersive = useWorkspace((s) => s.setImmersive);
   const routeFromUrl = useRef(false);
 
   // The address is the page. Refresh and the back button read it; clicks and the coach write it.
@@ -266,6 +270,24 @@ export function AppShell() {
     useGoal.getState().hydrate();
   }, []);
 
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      // Esc exits; Ctrl/Cmd+I toggles immersive focus mode.
+      if (event.key === "Escape" && immersive) {
+        event.preventDefault();
+        setImmersive(false);
+        return;
+      }
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "i") return;
+      event.preventDefault();
+      setImmersive(!useWorkspace.getState().immersive);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [immersive, setImmersive]);
+
   const pageCommand = useWorkspace((s) => s.pageCommand);
   useEffect(() => {
     if (!pageCommand) return;
@@ -300,7 +322,12 @@ export function AppShell() {
   return (
     <MotionConfig reducedMotion="user">
     <div
-      className={cn("app", chatOpen && "chat-open", resizingCoach && "is-resizing-coach")}
+      className={cn(
+        "app",
+        chatOpen && "chat-open",
+        immersive && "immersive",
+        resizingCoach && "is-resizing-coach",
+      )}
       style={chatOpen ? ({ "--coach-w": `${coachWidth}px` } as CSSProperties) : undefined}
     >
       <aside className="rail !border-sidebar-border !bg-sidebar !px-4">
@@ -394,6 +421,53 @@ export function AppShell() {
           </div>
         </main>
         <TextThrow />
+        <div className="pointer-events-none absolute top-4 right-4 z-20 flex items-center gap-2">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="secondary"
+                  size={immersive ? "sm" : "icon"}
+                  aria-label={immersive ? "退出沉浸模式" : "沉浸模式"}
+                  aria-pressed={immersive}
+                  className="pointer-events-auto shadow-sm"
+                  onClick={() => setImmersive(!immersive)}
+                />
+              }
+            >
+              {immersive ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
+              {immersive ? (
+                <span className="inline-flex items-center gap-1.5">
+                  退出沉浸
+                  <kbd className="rounded border border-border/80 bg-background/80 px-1 font-mono text-[10px] font-medium text-muted-foreground">
+                    Ctrl+I
+                  </kbd>
+                </span>
+              ) : null}
+            </TooltipTrigger>
+            <TooltipContent side="left">
+              {immersive ? "退出沉浸 Ctrl+I / Esc" : "沉浸模式 Ctrl+I"}
+            </TooltipContent>
+          </Tooltip>
+          {!immersive && !chatOpen ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="secondary"
+                    size="icon"
+                    aria-label="打开教练"
+                    className="pointer-events-auto shadow-sm"
+                    onClick={() => setChatOpen(true)}
+                  />
+                }
+              >
+                <PanelRightOpen aria-hidden />
+              </TooltipTrigger>
+              <TooltipContent side="left">打开教练</TooltipContent>
+            </Tooltip>
+          ) : null}
+        </div>
       </div>
 
       {chatOpen ? (
@@ -410,24 +484,7 @@ export function AppShell() {
           />
           <ChatPanel />
         </aside>
-      ) : (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="secondary"
-                size="icon"
-                aria-label="打开教练"
-                className="absolute top-4 right-4 z-10"
-                onClick={() => setChatOpen(true)}
-              />
-            }
-          >
-            <PanelRightOpen aria-hidden />
-          </TooltipTrigger>
-          <TooltipContent side="left">打开教练</TooltipContent>
-        </Tooltip>
-      )}
+      ) : null}
     </div>
     </MotionConfig>
   );

@@ -24,11 +24,14 @@ interface WorkspaceState {
   translationFeedback: string | null;
   statusMessage: string | null;
   chatOpen: boolean;
+  /** Hide rail + coach so the stage fills the viewport. */
+  immersive: boolean;
   messages: ChatMessage[];
   busy: boolean;
   pageCommand: PageCommand | null;
   setRoute: (route: AppRoute) => void;
   setChatOpen: (open: boolean) => void;
+  setImmersive: (immersive: boolean) => void;
   setSelectedParagraph: (index: number | null) => void;
   setViewLens: (lens: ViewLens) => void;
   setTranslateOpen: (open: boolean) => void;
@@ -52,11 +55,13 @@ export const useWorkspace = create<WorkspaceState>((set) => ({
   translationFeedback: null,
   statusMessage: null,
   chatOpen: true,
+  immersive: false,
   messages: [],
   busy: false,
   pageCommand: null,
   setRoute: (route) => set({ route }),
   setChatOpen: (chatOpen) => set({ chatOpen }),
+  setImmersive: (immersive) => set({ immersive }),
   setSelectedParagraph: (selectedParagraphIndex) =>
     set((state) => {
       if (state.selectedParagraphIndex === selectedParagraphIndex) {

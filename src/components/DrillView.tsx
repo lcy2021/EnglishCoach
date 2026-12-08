@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronUp, Flame, Lightbulb, ListChecks, Plus, SkipForward, SlidersHorizontal, Sparkles, Square, Volume2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Flame, Lightbulb, ListChecks, Maximize2, Minimize2, Plus, SkipForward, SlidersHorizontal, Sparkles, Square, Volume2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Confetti } from "@/components/Confetti";
 import { GlossableText } from "@/components/HoverWord";
@@ -41,6 +41,8 @@ export function DrillView() {
   const [showSettings, setShowSettings] = useState(false);
   const [sessionDone, setSessionDone] = useState(0);
   const setRoute = useWorkspace((s) => s.setRoute);
+  const immersive = useWorkspace((s) => s.immersive);
+  const setImmersive = useWorkspace((s) => s.setImmersive);
   const [streak, setStreak] = useState(0);
   const [hints, setHints] = useState<number[]>([]);
   const [hintCount, setHintCount] = useState(0);
@@ -50,11 +52,11 @@ export function DrillView() {
 
   useEffect(() => {
     const saved = loadDrillPrefs();
-    if (saved) {
-      if (saved.tags.length > 0) setSelected(saved.tags);
-      setDifficulty(saved.difficulty);
-      setCustomTopic(saved.topic);
-    }
+    if (!saved) return;
+    if (saved.tags.length > 0) setSelected(saved.tags);
+    setDifficulty(saved.difficulty);
+    // customTopic is session-only; drop any previously cached topic.
+    if (saved.topic) saveDrillPrefs({ tags: saved.tags, difficulty: saved.difficulty, topic: "" });
   }, []);
 
   useEffect(() => {
@@ -84,9 +86,9 @@ export function DrillView() {
   }, []);
 
   useEffect(() => {
-    if (selected.length === 0 && !customTopic.trim()) return;
-    saveDrillPrefs({ tags: selected, difficulty, topic: customTopic });
-  }, [selected, difficulty, customTopic]);
+    if (selected.length === 0) return;
+    saveDrillPrefs({ tags: selected, difficulty, topic: "" });
+  }, [selected, difficulty]);
 
   const pageCommand = useWorkspace((s) => s.pageCommand);
   useEffect(() => {
@@ -152,6 +154,7 @@ export function DrillView() {
       return;
     }
     showDrill(data.drill);
+    if (!data.drill.grades) setImmersive(true);
   }
 
   function toggleTag(label: string) {
@@ -195,6 +198,7 @@ export function DrillView() {
       setError("先选标签或写下方向");
       return;
     }
+    const firstOfSession = prompt === null;
     setBusy("create");
     pokeOwl("think");
     setError("");
@@ -226,6 +230,8 @@ export function DrillView() {
         summary: "",
         createdAt: data.createdAt,
       });
+      // First question of a session: drop chrome so typing stays front and center.
+      if (firstOfSession) setImmersive(true);
       pokeOwl("happy");
       throwText("drill-question", data.zh);
       void useToday.getState().refresh();
@@ -313,6 +319,20 @@ export function DrillView() {
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grades, busy]);
+
+  // Ctrl/Cmd+A: replay the current sentence (overrides select-all while practicing).
+  useEffect(() => {
+    if (!prompt || busy === "create") return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.key.toLowerCase() !== "a" || event.repeat) return;
+      event.preventDefault();
+      speakSentence(prompt);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prompt, busy, drillId]);
 
   function writeSlot(index: number, value: string) {
     setAttempt((current) => current.map((item, itemIndex) => (itemIndex === index ? value : item)));
@@ -484,6 +504,21 @@ export function DrillView() {
                 </Badge>
               </motion.span>
             ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="h-8 gap-1.5"
+              aria-pressed={immersive}
+              title={immersive ? "退出沉浸 Ctrl+I / Esc" : "沉浸模式 Ctrl+I"}
+              onClick={() => setImmersive(!immersive)}
+            >
+              {immersive ? <Minimize2 className="size-3.5" aria-hidden /> : <Maximize2 className="size-3.5" aria-hidden />}
+              {immersive ? "退出沉浸" : "沉浸"}
+              <kbd className="rounded border border-border/80 bg-background/80 px-1 font-mono text-[10px] font-medium text-muted-foreground">
+                Ctrl+I
+              </kbd>
+            </Button>
           </div>
         </div>
       )}
@@ -536,10 +571,15 @@ export function DrillView() {
                     size="sm"
                     variant="secondary"
                     className="h-8 gap-1.5"
+                    title="重听 Ctrl+A"
+                    aria-keyshortcuts="Control+A Meta+A"
                     onClick={() => toggleSpeak(prompt)}
                   >
                     {speaking ? <Square className="size-3.5" aria-hidden /> : <Volume2 className="size-3.5" aria-hidden />}
                     {speaking ? "停止" : "先听朗读"}
+                    <kbd className="ml-0.5 rounded border border-border/80 bg-background/80 px-1 font-mono text-[10px] font-medium text-muted-foreground">
+                      Ctrl+A
+                    </kbd>
                   </Button>
                 </div>
                 <p className="text-2xl leading-relaxed font-bold">{prompt.zh}</p>
